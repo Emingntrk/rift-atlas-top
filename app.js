@@ -1,8 +1,9 @@
 (() => {
+  const atlasRole = "top";
   const cfg = window.ROLE_CONFIG; Object.assign(cfg.itemNames,window.ATLAS_ITEM_NAMES); Object.assign(cfg.runeNames,window.ATLAS_RUNE_NAMES); const guides = window.ROLE_GUIDES, published = window.PUBLISHED_MATCHUPS;
   const $ = id => document.getElementById(id);
   const fitText = g => (g.fit === "common" ? "Yaygın rol" : g.fit === "experimental" ? "Rol dışı · Deneysel" : "Rol bilgisi bekleniyor") + " · " + (g.generated ? "Sınıf temelli öneri" : "Editoryal rehber");
-  const state = {champion:cfg.defaultId,focus:0,objective:0,scenario:-1,start:null,version:"16.24.1",items:null,runes:{},samples:[],imported:false,hero:null};
+  const state = {filter:"recommended",runePage:0,inventory:"",champion:cfg.defaultId,focus:0,objective:0,scenario:-1,start:null,version:"16.24.1",items:null,runes:{},samples:[],imported:false,hero:null};
   const el = (tag,cls,text) => {
     const e = document.createElement(tag);
     if(cls) e.className = cls;
@@ -40,13 +41,18 @@
       host.replaceChildren(el("p","example-label","Objektif seç"),tabs,el("p","reason",name + " · " + note));
     }
   }
+  function renderFilters(){
+    window.AtlasPlanner.filterBar($("class-filters"),state.filter,key => {
+      state.filter = key; renderFilters(); champions();
+    });
+  }
   function champions(){
     const grid = $("champion-grid"), q = norm($("search").value);
     grid.replaceChildren();
-    const found = guides.filter(g => norm(g.name + g.id).includes(q));
+    const found = guides.filter(g => window.AtlasPlanner.matches(g,state.filter,q));
     found.forEach(g => {
       const b = button("champion","",() => {
-        state.champion = g.id; state.scenario = -1; state.start = null;
+        state.champion = g.id; state.scenario = -1; state.start = null; state.runePage = 0; state.inventory = "";
         champions(); guide(); matchupControls();
         [...grid.children].find(x => x.dataset.id === g.id)?.focus({preventScroll:true});
       });
@@ -90,32 +96,42 @@
       tabs.classList.add("start-tabs"); start.append(tabs,items(choices[index].items),el("p","reason",choices[index].note));
     } else start.append(items(g.start));
     body.append(block("Başlangıç eşyaları",start),block("Çekirdek dizilim",items([g.core[0],g.boots,...g.core.slice(1)],true)));
+    const options = window.AtlasPlanner.options(g,atlasRole,state.items);
     const situ = el("div"), tabs = el("div","scenarios");
-    ["Standart",...g.options.map(o => o.label)].forEach((label,i) => {
+    ["Standart",...options.map(o => o.label)].forEach((label,i) => {
       const b = button("scenario",label,() => {state.scenario = i-1; guide(); host.querySelectorAll(".situ-tabs .scenario")[i]?.focus({preventScroll:true});});
       b.setAttribute("aria-pressed",String(state.scenario === i-1)); tabs.append(b);
     });
     tabs.classList.add("situ-tabs"); situ.append(tabs);
     if(state.scenario < 0) situ.append(el("p","reason","Çekirdek dizilimi başlangıç noktası olarak kullan. Rakibin hasar türü ve takım ihtiyacına göre uyarlayabilirsin."));
     else {
-      const o = g.options[state.scenario];
+      const o = options[state.scenario];
       situ.append(items(o.items),el("p","reason",o.reason),el("p","example-label","Örnek eşya sırası"),
         items([...new Set([g.core[0],g.boots,g.core[1],o.items[0],g.core[2]])],true));
     }
     body.append(block("Durumsal eşyalar",situ));
-    const runeInfo = el("div");
+    const inventory = el("div");
+    window.AtlasPlanner.inventory(inventory,g,atlasRole,state,options[state.scenario],state.items,items,guide);
+    body.append(block("Geç oyun envanteri",inventory));
+    const runeInfo = el("div"), runeTabs = el("div","scenarios");
+    const pages = window.AtlasPlanner.runePages(g,atlasRole), page = pages[state.runePage] || pages[0];
+    pages.forEach((p,i) => {
+      const b = el("button","rune-tab",p.label); b.type = "button";
+      b.setAttribute("aria-pressed",String(i === state.runePage));
+      b.addEventListener("click",() => {state.runePage = i; guide();}); runeTabs.append(b);
+    });
+    runeInfo.append(runeTabs);
     function runeGroup(label,ids){
       const group = el("div","rune-group"), row = el("div","rune-row");
       ids.forEach(id => {
         const r = state.runes[id], chip = el("span","rune");
         if(r?.icon) chip.append(img("https://ddragon.leagueoflegends.com/cdn/img/" + r.icon));
-        chip.append(el("span","",r?.name || cfg.runeNames[id] || "Rün #" + id)); row.append(chip);
+        chip.append(el("span","",r?.name || window.ATLAS_RUNE_NAMES[id] || "Rün #" + id)); row.append(chip);
       });
       group.append(el("p","example-label",label),row); return group;
     }
-    runeInfo.append(runeGroup("Ana yol",g.runes.slice(0,5)),runeGroup("İkincil yol",g.runes.slice(5)),
-      el("p","reason","Rün parçalarını koridor ve takım ihtiyacına göre seç."));
-    body.append(block("Önerilen rünler",runeInfo));
+    runeInfo.append(runeGroup("Ana yol",page.runes.slice(0,5)),runeGroup("İkincil yol",page.runes.slice(5)),el("p","reason",page.reason));
+        body.append(block("Önerilen rünler",runeInfo));
     if(g.pair) body.append(block("ADC uyumu",el("p","reason",g.pair[0] + " · " + g.pair[1])));
     host.replaceChildren(head,body);
   }
@@ -159,6 +175,7 @@
   }
   const percent = n => "%" + n.toLocaleString("tr-TR",{maximumFractionDigits:1});
   function matchup(){
+    window.AtlasPlanner.portraits($("match-portraits"),current(),$("opponent"),guides,state.version);
     const source = $("match-patch").value, opponent = $("opponent").value, snap = snapshot();
     const name = $("opponent").selectedOptions[0]?.textContent || "", result = $("match-result"), picks = $("match-picks");
     result.replaceChildren(); picks.replaceChildren();
@@ -205,7 +222,7 @@
     } catch(err){$("import-status").textContent = err.message || "Dosya okunamadı.";}
     e.target.value = "";
   });
-  focusPlan(); champions(); guide(); matchupControls();
+  renderFilters(); focusPlan(); champions(); guide(); matchupControls();
   window.addEventListener?.("roster:updated",champions);
   async function loadRiot(){
     try {

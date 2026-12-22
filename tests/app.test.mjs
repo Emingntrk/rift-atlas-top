@@ -38,7 +38,9 @@ test("profiles, plans, published data and scenario controls render",() => {
   const context={window:{},document:{getElementById:id=>elements[id],createElement:tag=>new Element(tag)},
     matchMedia:()=>({matches:true}),fetch:()=>Promise.reject(Error("offline"))};
   context.document.currentScript = {dataset:{role:"top"}};
-  for(const file of ["role-config.js","guides.js","published.js","catalog.js","atlas-names.js","atlas-guides.js","atlas-bootstrap.js","app.js"])runInNewContext(read(file),context,{filename:file});
+  for(const file of ["role-config.js","guides.js","published.js","catalog.js","atlas-names.js","atlas-guides.js","atlas-bootstrap.js","atlas-planner.js","app.js"])runInNewContext(read(file),context,{filename:file});
+  assert.ok(elements["champion-grid"].children.length < 173);
+  elements["class-filters"].children.find(b => b.textContent === "Tümü").click();
   const guides=context.window.ROLE_GUIDES,published=context.window.PUBLISHED_MATCHUPS;
   assert.equal(guides.length,173);assert.ok(published.length>=10);
   assert.equal(new Set(guides.map(g => g.id)).size,173);
